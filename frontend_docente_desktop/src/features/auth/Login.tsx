@@ -216,7 +216,6 @@ export function Login({ enter }: { enter: (role: Role) => void }) {
         ) : recoveryStage === "request" ? (
           <form className="login-form" onSubmit={submitRecoveryRequest}>
             <small>RECUPERAÇÃO DE ACESSO</small>
-            <h2>Esqueci minha senha</h2>
             <p>Informe seu e-mail institucional para solicitar as instruções de recuperação.</p>
             <label>E-mail institucional
               <input required type="email" placeholder="email@sp.senai.br" value={email} onChange={(e) => setEmail(e.target.value)} />
@@ -262,9 +261,6 @@ export function Login({ enter }: { enter: (role: Role) => void }) {
            
             <button className="primary-btn" disabled={loading}>
               {loading ? "Entrando..." : <>Entrar na plataforma <Icon name="arrow" size={16} /></>}
-            </button>
-            <button type="button" className="text-link" onClick={() => { setError(""); setSuccessMessage(""); setRecoveryStage("request"); }}>
-              Esqueci minha senha
             </button>
             <div className="secure-note"><Icon name="check" size={14} /> Acesso exclusivo da comunidade SENAI</div>
           </form>

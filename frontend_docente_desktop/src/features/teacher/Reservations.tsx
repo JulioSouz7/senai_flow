@@ -19,10 +19,24 @@ type SalaAPI = {
   foto: string | null;
   predio?: { nome?: string };
   horarios_disponiveis?: SalaHorario[];
-  sala_equipamento?: Array<{ equipamento?: { nome?: string } }>;
-  equipamentos?: Array<{ nome?: string }>;
 };
 type TurmaAPI = { id_turma: number; nome: string; curso: string };
+type EquipamentoAPI = {
+  id_equipamento: number;
+  nome: string;
+  nif: string;
+  sala_equipamento?: Array<{ id_sala: number; quantidade: number }>;
+};
+type EquipamentoDaSala = {
+  id_equipamento: number;
+  nome: string;
+  nif: string;
+  quantidade: number;
+};
+type RoomEquipmentState =
+  | { roomId: number; status: "loading" }
+  | { roomId: number; status: "loaded"; items: EquipamentoDaSala[] }
+  | { roomId: number; status: "error"; message: string };
 type ReservaUsage = {
   status?: string;
   reserva_horario?: Array<{ dt_reserva?: string }>;
@@ -33,9 +47,35 @@ const DIAS_SEMANA_NOME: Record<number, string> = {
   4: "Quinta-feira", 5: "Sexta-feira", 6: "Sábado", 7: "Domingo",
 };
 
-function errorMessage(error: unknown): string {
+function errorMessage(error: unknown, fallback = "Não foi possível concluir a operação."): string {
   const message = (error as { response?: { data?: { message?: string } } }).response?.data?.message;
-  return message || (error instanceof Error ? error.message : "Não foi possível concluir a operação.");
+  return message || (error instanceof Error ? error.message : fallback);
+}
+
+function normalizeWeekday(day: number): number | null {
+  if (day === 7) return 0;
+  return Number.isInteger(day) && day >= 0 && day <= 6 ? day : null;
+}
+
+// This only anchors the native input's weekly step and does not define available reservation dates.
+function getWeekdayStepAnchor(day: number): string | null {
+  const weekday = normalizeWeekday(day);
+  if (weekday === null) return null;
+
+  const anchor = new Date(0);
+  anchor.setUTCFullYear(1, 0, 1);
+  anchor.setUTCDate(anchor.getUTCDate() + ((weekday - anchor.getUTCDay() + 7) % 7));
+  return anchor.toISOString().slice(0, 10);
+}
+
+function dateMatchesWeekday(value: string, day: number): boolean {
+  const weekday = normalizeWeekday(day);
+  if (!value || weekday === null) return false;
+
+  const date = new Date(`${value}T00:00:00Z`);
+  return Number.isFinite(date.getTime())
+    && date.toISOString().slice(0, 10) === value
+    && date.getUTCDay() === weekday;
 }
 
 function Reservations({
@@ -50,6 +90,7 @@ function Reservations({
   const [selectedTurmaId, setSelectedTurmaId] = useState<number | null>(null);
   const [usageReservations, setUsageReservations] = useState<ReservaUsage[]>([]);
   const [detailsRoom, setDetailsRoom] = useState<SalaAPI | null>(null);
+  const [roomEquipmentState, setRoomEquipmentState] = useState<RoomEquipmentState | null>(null);
   const [selection, setSelection] = useState<{ sala: SalaAPI; slot: SalaHorario } | null>(null);
   const [selectedDate, setSelectedDate] = useState("");
   const [justificativa, setJustificativa] = useState("");
@@ -97,10 +138,71 @@ function Reservations({
     void loadData();
   }, []);
 
+  useEffect(() => {
+    if (!detailsRoom) return;
+
+    const previousBodyOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.body.style.overflow = previousBodyOverflow;
+    };
+  }, [detailsRoom]);
+
+  useEffect(() => {
+    if (!detailsRoom) return;
+
+    const roomId = detailsRoom.id_sala;
+    let cancelled = false;
+
+    void api.get<EquipamentoAPI[]>("/equipamentos")
+      .then(({ data }) => {
+        if (cancelled) return;
+        if (!Array.isArray(data)) {
+          throw new Error("A API retornou uma resposta inválida para os equipamentos.");
+        }
+
+        const items = data.flatMap((equipment) => {
+          const roomLink = equipment.sala_equipamento?.find((link) => link.id_sala === roomId);
+          return roomLink
+            ? [{
+                id_equipamento: equipment.id_equipamento,
+                nome: equipment.nome,
+                nif: equipment.nif,
+                quantidade: roomLink.quantidade,
+              }]
+            : [];
+        });
+
+        setRoomEquipmentState((current) =>
+          current?.roomId === roomId
+            ? { roomId, status: "loaded", items }
+            : current
+        );
+      })
+      .catch((error: unknown) => {
+        if (cancelled) return;
+        console.error("Erro ao carregar equipamentos da sala:", error);
+        setRoomEquipmentState((current) =>
+          current?.roomId === roomId
+            ? {
+                roomId,
+                status: "error",
+                message: errorMessage(error, "Não foi possível carregar os equipamentos desta sala."),
+              }
+            : current
+        );
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [detailsRoom]);
+
   const weeklyUsage = calculateWeeklyUsage(usageReservations, selectedDate || new Date());
 
   const openModal = (sala: SalaAPI) => {
     setDetailsRoom(sala);
+    setRoomEquipmentState({ roomId: sala.id_sala, status: "loading" });
     setSelection(null);
     setSelectedDate("");
     setJustificativa("");
@@ -117,6 +219,7 @@ function Reservations({
 
   const closeModal = () => {
     setDetailsRoom(null);
+    setRoomEquipmentState(null);
     setSelection(null);
     setSelectedDate("");
     setJustificativa("");
@@ -132,10 +235,9 @@ function Reservations({
       notify("Seu perfil não possui uma turma vinculada para solicitar a reserva.", "warning");
       return false;
     }
-    const [year, month, day] = selectedDate.split("-").map(Number);
-    const pickedWeekDay = new Date(year, month - 1, day).getDay();
-    if (pickedWeekDay !== Number(selection.slot.dia_semana)) {
-      notify(`A data selecionada não é uma ${DIAS_SEMANA_NOME[selection.slot.dia_semana]}. Escolha uma data correspondente.`, "warning");
+    if (!dateMatchesWeekday(selectedDate, selection.slot.dia_semana)) {
+      const dayName = DIAS_SEMANA_NOME[selection.slot.dia_semana] ?? "dia disponível";
+      notify(`A data selecionada não é uma ${dayName}. Escolha uma data correspondente.`, "warning");
       return false;
     }
     return true;
@@ -202,9 +304,11 @@ function Reservations({
     );
     return correspondeBusca && correspondePredio && correspondeCapacidade && correspondeDia;
   });
-  const equipamentosDaSala = detailsRoom?.sala_equipamento?.map((item) => item.equipamento?.nome).filter((nome): nome is string => Boolean(nome))
-    ?? detailsRoom?.equipamentos?.map((item) => item.nome).filter((nome): nome is string => Boolean(nome));
+  const equipamentosDaSala = roomEquipmentState?.roomId === detailsRoom?.id_sala
+    ? roomEquipmentState
+    : null;
   const horariosDaSala = (detailsRoom?.horarios_disponiveis ?? []).filter((slot) => slot.ativo);
+  const dateStepAnchor = selection ? getWeekdayStepAnchor(selection.slot.dia_semana) : null;
 
   return (
     <>
@@ -303,7 +407,7 @@ function Reservations({
       )}
 
       {detailsRoom && (
-        <div className="modal-overlay" onClick={closeModal}>
+        <div className="modal-overlay room-modal-overlay" onClick={closeModal}>
           <div className="modal room-modal" role="dialog" aria-modal="true" onClick={(event) => event.stopPropagation()}>
             <button type="button" className="modal-close" onClick={closeModal} aria-label="Fechar">×</button>
             {detailsRoom.foto ? (
@@ -327,20 +431,63 @@ function Reservations({
                       </button>
                     ))}
                   </div>
-                ) : <p>Não há horários disponíveis cadastrados.</p>}
+                ) : <p>Não há dias ou horários disponíveis cadastrados para esta sala.</p>}
               </section>
               <section className="room-detail-section">
                 <h3>Equipamentos</h3>
-                <p>{equipamentosDaSala?.length ? equipamentosDaSala.join(", ") : "Informação de equipamentos não fornecida pela API."}</p>
+                {!equipamentosDaSala || equipamentosDaSala.status === "loading" ? (
+                  <p role="status">Carregando equipamentos da sala...</p>
+                ) : equipamentosDaSala.status === "error" ? (
+                  <p role="alert">{equipamentosDaSala.message}</p>
+                ) : equipamentosDaSala.items.length === 0 ? (
+                  <p>Nenhum equipamento vinculado a esta sala.</p>
+                ) : (
+                  <ul className="room-equipment-list">
+                    {equipamentosDaSala.items.map((equipment) => (
+                      <li key={equipment.id_equipamento}>
+                        <div>
+                          <strong>{equipment.nome}</strong>
+                          <span>ID #{equipment.id_equipamento} · Código: {equipment.nif}</span>
+                        </div>
+                        <span className="room-equipment-quantity">Qtd. {equipment.quantidade}</span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
               </section>
               {selection && (
                 <>
-                  <div className="reservation-date"><label htmlFor="reservation-date">ESCOLHA A DATA DA RESERVA ({DIAS_SEMANA_NOME[selection.slot.dia_semana]})</label>
-                    <input id="reservation-date" type="date" value={selectedDate} onChange={(event) => {
-                      setSelectedDate(event.target.value);
-                      setConflictWarning(false);
-                    }} />
-                  </div>
+                  {dateStepAnchor ? (
+                    <div className="reservation-date">
+                      <label htmlFor="reservation-date">
+                        ESCOLHA A DATA DA RESERVA ({DIAS_SEMANA_NOME[selection.slot.dia_semana]})
+                      </label>
+                      <input
+                        id="reservation-date"
+                        type="date"
+                        min={dateStepAnchor}
+                        step={7}
+                        value={selectedDate}
+                        aria-describedby="reservation-date-hint"
+                        onChange={(event) => {
+                          const dateValue = event.target.value;
+                          if (dateValue && !dateMatchesWeekday(dateValue, selection.slot.dia_semana)) {
+                            setSelectedDate("");
+                          } else {
+                            setSelectedDate(dateValue);
+                          }
+                          setConflictWarning(false);
+                        }}
+                      />
+                      <small id="reservation-date-hint" className="reservation-date-hint">
+                        Somente datas de {DIAS_SEMANA_NOME[selection.slot.dia_semana]} são permitidas.
+                      </small>
+                    </div>
+                  ) : (
+                    <p className="reservation-date-unavailable" role="status">
+                      Não há datas disponíveis para o dia selecionado.
+                    </p>
+                  )}
                   {turmas.length > 1 && (
                     <div className="reservation-date">
                       <label htmlFor="reservation-class">TURMA</label>
@@ -364,11 +511,11 @@ function Reservations({
               {!selection ? (
                 <span className="room-select-hint">Selecione um horário para continuar.</span>
               ) : conflictWarning ? (
-                <button className="primary-btn" type="button" onClick={submitEmergency} disabled={loading || justificativa.trim().length < 10}>
+                <button className="primary-btn" type="button" onClick={submitEmergency} disabled={loading || !dateMatchesWeekday(selectedDate, selection.slot.dia_semana) || justificativa.trim().length < 10}>
                   {loading ? "Enviando..." : "Solicitar emergência"}
                 </button>
               ) : (
-                <button className="primary-btn" type="button" onClick={submitReservation} disabled={loading || !selectedDate}>
+                <button className="primary-btn" type="button" onClick={submitReservation} disabled={loading || !dateMatchesWeekday(selectedDate, selection.slot.dia_semana)}>
                   {loading ? "Enviando..." : "Solicitar reserva"}
                 </button>
               )}

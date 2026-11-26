@@ -104,6 +104,7 @@ export default function App() {
       case 4:
         return (
           <AdministrationScreen
+            toast={toast}
             notify={notify}
             go={(tab) => {
               if (typeof tab === 'number') {
@@ -120,7 +121,7 @@ export default function App() {
         return <SuggestionsScreen notify={notify} />;
 
       case 7:
-        return <AccessControlScreen notify={notify} />;
+        return <AccessControlScreen toast={toast} notify={notify} />;
 
       case 8:
         return <RiskMapScreen notify={notify} />;

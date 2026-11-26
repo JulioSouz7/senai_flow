@@ -2791,36 +2791,126 @@ td b {
 
 .reservation-list {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 12px;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  align-items: stretch;
+  gap: 16px;
   margin-top: 14px;
 }
 
-.reservation-list article {
+.reservation-card {
+  display: grid;
+  grid-template-rows: auto 1fr auto;
+  gap: 14px;
+  min-width: 0;
+  min-height: 190px;
+  padding: 18px;
+}
+
+.reservation-card__header {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
+  justify-content: space-between;
   gap: 10px;
-  padding: 13px;
+  min-width: 0;
 }
 
-.reservation-list article>span:first-child {
+.reservation-card__date {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  min-height: 32px;
+  border-radius: 8px;
+  background: #fff1f2;
+  padding: 6px 9px;
   color: var(--red);
-  font-size: 8px;
+  font-size: 12px;
   font-weight: 800;
+  letter-spacing: .02em;
+  white-space: nowrap;
 }
 
-.reservation-list article>div {
-  flex: 1;
+.reservation-card__status {
+  min-width: 0;
+  max-width: 65%;
+  border-radius: 99px;
+  padding: 6px 10px;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1.25;
+  text-align: center;
+  overflow-wrap: anywhere;
 }
 
-.reservation-list b {
-  font-size: 9px;
+.reservation-card__status--confirmed {
+  background: #e6f4ea;
+  color: #137333;
 }
 
-.reservation-list p {
-  margin: 3px 0 0;
+.reservation-card__status--pending {
+  background: #fef3c7;
+  color: #854d0e;
+}
+
+.reservation-card__details {
+  min-width: 0;
+  align-self: start;
+}
+
+.reservation-card__room {
+  display: block;
+  color: var(--ink);
+  font-size: 16px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.reservation-card__time,
+.reservation-card__class {
+  margin: 6px 0 0;
+  font-size: 13px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.reservation-card__time {
   color: #6b7280;
-  font-size: 7px;
+}
+
+.reservation-card__class {
+  color: #475569;
+  font-weight: 600;
+}
+
+.reservation-card__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.reservation-card__action {
+  max-width: 100%;
+  min-height: 40px;
+  border: 1px solid #cccccc;
+  border-radius: 6px;
+  background: #ffffff;
+  padding: 8px 12px;
+  color: #555555;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.25;
+  text-align: center;
+}
+
+.reservation-card__action--primary {
+  border-color: var(--red);
+  background: var(--red);
+  color: #ffffff;
+  transition: background .2s;
+}
+
+.reservation-card__action--primary:hover {
+  background: var(--red-dark);
 }
 
 .approved, .pending {
@@ -3197,6 +3287,17 @@ td b {
   border: 1px solid #cbd5e1;
   border-radius: 6px;
   padding: 9px 10px;
+}
+
+.reservation-date-hint {
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.reservation-date-unavailable {
+  margin: 10px 0 0;
+  color: var(--muted);
+  font-size: 12px;
 }
 
 .reservation-conflict {
@@ -3624,9 +3725,6 @@ td b {
   .approval-list {
     grid-template-columns: 1fr;
   }
-  .reservation-list {
-    grid-template-columns: 1fr;
-  }
   .damage-layout, .help-layout {
     grid-template-columns: 1fr;
   }
@@ -3693,12 +3791,19 @@ td b {
   z-index: 100;
 }
 
+.room-modal-overlay {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
 .room-modal {
   position: relative;
+  display: flex;
+  flex-direction: column;
   width: 100%;
   max-width: 480px;
   max-height: calc(100vh - 32px);
-  overflow-y: auto;
+  max-height: calc(100dvh - 32px);
   background: #fff;
   border-radius: 16px;
   overflow: hidden;
@@ -3720,7 +3825,8 @@ td b {
 }
 
 .room-image {
-  height: 200px;
+  flex: 0 0 auto;
+  height: min(200px, 28vh);
   background: #e9edf2;
 }
 
@@ -3739,6 +3845,11 @@ td b {
 }
 
 .room-info {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
   padding: 20px 24px 8px;
 }
 
@@ -3762,6 +3873,72 @@ td b {
 .room-info dd {
   margin: 2px 0 0;
   font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.room-info dl > div {
+  min-width: 0;
+}
+
+.room-slots button {
+  max-width: 100%;
+  min-width: 0;
+}
+
+.room-slots button span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.room-detail-section > p {
+  overflow-wrap: anywhere;
+}
+
+.room-equipment-list {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.room-equipment-list li {
+  display: flex;
+  min-width: 0;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #f8fafc;
+  padding: 10px 12px;
+}
+
+.room-equipment-list li > div {
+  display: grid;
+  min-width: 0;
+  gap: 4px;
+}
+
+.room-equipment-list strong {
+  color: var(--ink);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.room-equipment-list li span {
+  color: var(--muted);
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}
+
+.room-equipment-list .room-equipment-quantity {
+  flex: 0 0 auto;
+  border-radius: 99px;
+  background: #e2e8f0;
+  padding: 4px 8px;
+  color: #334155;
+  font-weight: 700;
 }
 
 .modal-actions {
@@ -3769,6 +3946,11 @@ td b {
   justify-content: space-between;
   gap: 8px;
   padding: 16px 24px 24px;
+}
+
+.room-modal .modal-actions {
+  flex: 0 0 auto;
+  flex-wrap: wrap;
 }
 
 .room-modal .modal-actions > button:not(.primary-btn) {

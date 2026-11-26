@@ -1,13 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Animated, PanResponder, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from "react-native";
+import { Animated, Image, Modal, PanResponder, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { Redirect } from "expo-router";
+import { StatusBar } from "expo-status-bar";
+import { SafeAreaView } from "react-native-safe-area-context";
+import { ContentCard } from "@/components/ContentCard";
 import { EmptyState, ErrorState, LoadingState, ScreenShell } from "@/components/ScreenShell";
 import { useAuth } from "@/context/AuthContext";
 import type { AreaRisco, Predio } from "@/lib/types";
 import { studentService } from "@/services/studentService";
-
-type PanHandlers = ReturnType<typeof PanResponder.create>["panHandlers"];
 
 export default function RiskMapScreen() {
   const { session } = useAuth();
@@ -15,110 +16,72 @@ export default function RiskMapScreen() {
   const [areas, setAreas] = useState<AreaRisco[]>([]);
   const [buildingId, setBuildingId] = useState<number | null>(null);
   const [floor, setFloor] = useState<number | null>(null);
-  const [selectedAreaId, setSelectedAreaId] = useState<number | null>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState("");
   const [reloadKey, setReloadKey] = useState(0);
-  const [imageError, setImageError] = useState(false);
-  const [imageRetryKey, setImageRetryKey] = useState(0);
-  const sessionToken = session?.token;
 
   useEffect(() => {
     let active = true;
-    if (!sessionToken) return;
-    Promise.all([studentService.predios(sessionToken), studentService.areasRisco(sessionToken)])
+    if (!session) return;
+    Promise.all([studentService.predios(session.token), studentService.areasRisco(session.token)])
       .then(([buildingData, areaData]) => {
         if (!active) return;
         setPredios(buildingData);
         setAreas(areaData);
-        setBuildingId((current) => buildingData.some((item) => item.id_predio === current) ? current : buildingData[0]?.id_predio ?? null);
-        setSelectedAreaId((current) => areaData.some((item) => item.id_area === current) ? current : areaData[0]?.id_area ?? null);
+        setBuildingId((current) => current ?? buildingData[0]?.id_predio ?? null);
       })
       .catch((cause) => { if (active) setError(cause instanceof Error ? cause.message : "Não foi possível carregar o mapa de risco."); })
       .finally(() => { if (active) { setLoading(false); setRefreshing(false); } });
     return () => { active = false; };
-  }, [reloadKey, sessionToken]);
+  }, [reloadKey, session]);
 
   const buildingAreas = useMemo(() => areas.filter((item) => item.id_predio === buildingId), [areas, buildingId]);
   const floors = useMemo(() => [...new Set(buildingAreas.map((item) => item.andar))].sort((a, b) => a - b), [buildingAreas]);
   const selectedFloor = floor !== null && floors.includes(floor) ? floor : floors[0] ?? null;
   const visibleAreas = buildingAreas.filter((item) => selectedFloor === null || item.andar === selectedFloor);
-  const selectedArea = visibleAreas.find((item) => item.id_area === selectedAreaId) ?? visibleAreas[0];
-  const imageUrl = selectedArea?.imagem_url;
 
   if (!session) return <Redirect href="/login" />;
-  const refresh = () => { setRefreshing(true); setError(""); setImageError(false); setReloadKey((value) => value + 1); };
+  const refresh = () => { setRefreshing(true); setError(""); setReloadKey((value) => value + 1); };
 
   return <ScreenShell eyebrow="SEGURANÇA NO CAMPUS" title="Mapa de Risco" subtitle="Áreas e orientações por bloco e andar." refreshing={refreshing} onRefresh={refresh}>
-    {loading ? <LoadingState label="Carregando mapa..." /> : error ? <ErrorState message={error} onRetry={refresh} /> : <>
-      <View style={styles.filterGroup}>
-        <Text style={styles.filterLabel}>Bloco</Text>
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.optionRow}>
-          {predios.map((item) => <Pressable key={item.id_predio} onPress={() => {
-            const firstArea = areas.find((area) => area.id_predio === item.id_predio);
-            setBuildingId(item.id_predio);
-            setFloor(null);
-            setSelectedAreaId(firstArea?.id_area ?? null);
-            setImageError(false);
-          }} style={[styles.locationButton, item.id_predio === buildingId && styles.locationActive]}>
-            <Ionicons name="business-outline" size={17} color={item.id_predio === buildingId ? "#bd0010" : "#4b5563"} />
-            <Text style={[styles.locationText, item.id_predio === buildingId && styles.locationTextActive]}>{item.nome}</Text>
-          </Pressable>)}
-        </ScrollView>
-      </View>
-      {predios.length === 0 ? <EmptyState title="Nenhum bloco disponível" detail="Não há blocos cadastrados para exibir." /> : <>
-        <View style={styles.filterGroup}>
-          <Text style={styles.filterLabel}>Andar</Text>
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.optionRow}>
-            {floors.map((item) => <Pressable key={item} onPress={() => {
-              const firstArea = buildingAreas.find((area) => area.andar === item);
-              setFloor(item);
-              setSelectedAreaId(firstArea?.id_area ?? null);
-              setImageError(false);
-            }} style={[styles.locationButton, item === selectedFloor && styles.locationActive]}>
-              <Text style={[styles.locationText, item === selectedFloor && styles.locationTextActive]}>{item}º andar</Text>
-            </Pressable>)}
-            {!floors.length && <Text style={styles.noFloor}>Sem andares cadastrados</Text>}
-          </ScrollView>
-        </View>
-        {visibleAreas.length ? <>
-          <View style={styles.areaChoices}>
-            {visibleAreas.map((item) => <Pressable key={item.id_area} onPress={() => {
-              setSelectedAreaId(item.id_area);
-              setImageError(false);
-            }} style={[styles.areaChoice, selectedArea?.id_area === item.id_area && styles.areaChoiceActive]}>
-              <Text style={[styles.areaChoiceText, selectedArea?.id_area === item.id_area && styles.areaChoiceTextActive]}>{item.nome}</Text>
-            </Pressable>)}
-          </View>
-          {selectedArea ? <View style={styles.panel}>
-            <View style={styles.titleRow}>
-              <View style={styles.titleCopy}>
-                <Text style={styles.areaTitle}>{selectedArea.nome}</Text>
-                <Text style={styles.muted}>{selectedArea.tipo} · {selectedArea.andar}º andar</Text>
-              </View>
-              <Ionicons name="warning-outline" size={21} color="#e30613" />
-            </View>
-            <Text style={styles.orientation}>{selectedArea.orientacao_seguranca}</Text>
-            {imageUrl ? imageError ? <View style={styles.imageError}>
-              <Text style={styles.errorText}>Não foi possível carregar a imagem do mapa.</Text>
-              <Pressable onPress={() => { setImageError(false); setImageRetryKey((value) => value + 1); }} style={styles.zoomButton}>
-                <Text style={styles.zoomText}>Tentar novamente</Text>
-              </Pressable>
-            </View> : <InteractiveRiskImage key={`${selectedArea.id_area}-${imageRetryKey}`} uri={imageUrl} label={`Mapa de riscos: ${selectedArea.nome}`} onError={() => setImageError(true)} />
-              : <Text style={styles.muted}>Esta área não possui imagem de mapa cadastrada.</Text>}
-          </View> : null}
-        </> : <EmptyState title="Nenhuma área de risco cadastrada" detail="Não há registros para este bloco e andar." />}
-      </>}
+    {loading ? <LoadingState /> : error ? <ErrorState message={error} onRetry={refresh} /> : <>
+      <Text style={styles.filterLabel}>Bloco</Text>
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.optionRow}>
+        {predios.map((item) => <Pressable key={item.id_predio} onPress={() => { setBuildingId(item.id_predio); setFloor(null); }} style={[styles.locationButton, item.id_predio === buildingId && styles.locationActive]}><Ionicons name="business-outline" size={17} color={item.id_predio === buildingId ? "#fff" : "#344057"} /><Text style={[styles.locationText, item.id_predio === buildingId && styles.locationTextActive]}>{item.nome}</Text></Pressable>)}
+      </ScrollView>
+      <Text style={styles.filterLabel}>Andar</Text>
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.optionRow}>
+        {floors.map((item) => <Pressable key={item} onPress={() => setFloor(item)} style={[styles.locationButton, item === selectedFloor && styles.locationActive]}><Text style={[styles.locationText, item === selectedFloor && styles.locationTextActive]}>{item}º andar</Text></Pressable>)}
+        {!floors.length && <Text style={styles.noFloor}>Sem andares cadastrados</Text>}
+      </ScrollView>
+      {visibleAreas.length ? visibleAreas.map((item) => <RiskCard key={item.id_area} item={item} />) : <EmptyState title="Nenhuma área de risco cadastrada" detail="Não há registros para este bloco e andar." />}
     </>}
   </ScreenShell>;
 }
 
-function InteractiveRiskImage({ uri, label, onError }: { uri: string; label: string; onError: () => void }) {
+function RiskCard({ item }: { item: AreaRisco }) {
+  const validImage = isCloudinaryImage(item.imagem_url);
+  return <ContentCard style={styles.card}>
+    <View style={styles.cardTop}><View style={styles.riskIcon}><Ionicons name="warning-outline" size={19} color="#e30613" /></View><Text style={styles.type}>{item.tipo}</Text><Text style={styles.floor}>{item.andar}º andar</Text></View>
+    <Text style={styles.name}>{item.nome}</Text>
+    <Text style={styles.orientation}>{item.orientacao_seguranca}</Text>
+    <View style={styles.imageFrame}>
+      {validImage ? <InteractiveRiskImage key={item.id_area} uri={item.imagem_url!} label={`Imagem da área de risco ${item.nome}`} /> : <View style={styles.imageEmpty}><Ionicons name="image-outline" size={23} color="#8a94a4" /><Text style={styles.imageEmptyText}>Imagem não cadastrada</Text></View>}
+    </View>
+  </ContentCard>;
+}
+
+function InteractiveRiskImage({ uri, label }: { uri: string; label: string }) {
   const { width } = useWindowDimensions();
-  const frameWidth = Math.max(240, width - 72);
-  const frameHeight = Math.max(220, width * 0.72);
-  const frameSize = useRef({ width: frameWidth, height: frameHeight });
+  const frameWidth = Math.max(220, width - 76);
+  const [imageRatio, setImageRatio] = useState(16 / 9);
+  const thumbnailHeight = Math.max(150, Math.min(240, frameWidth / imageRatio));
+  const [expanded, setExpanded] = useState(false);
+  const [viewerSize, setViewerSize] = useState({ width: 0, height: 0 });
+  const imageWidth = Math.min(viewerSize.width, viewerSize.height * imageRatio);
+  const imageHeight = imageWidth / imageRatio;
+  const frameSize = useRef({ width: 0, height: 0, imageWidth: 0, imageHeight: 0 });
   const [scale] = useState(() => new Animated.Value(1));
   const [translateX] = useState(() => new Animated.Value(0));
   const [translateY] = useState(() => new Animated.Value(0));
@@ -127,14 +90,15 @@ function InteractiveRiskImage({ uri, label, onError }: { uri: string; label: str
   const initialDistance = useRef(0);
   const initialScale = useRef(1);
   const initialTranslation = useRef({ x: 0, y: 0 });
-  const [panHandlers, setPanHandlers] = useState<PanHandlers | null>(null);
+  const dragOrigin = useRef({ x: 0, y: 0 });
+  const previousTouchCount = useRef(0);
 
   useEffect(() => {
-    frameSize.current = { width: frameWidth, height: frameHeight };
-  }, [frameHeight, frameWidth]);
+    frameSize.current = { width: viewerSize.width, height: viewerSize.height, imageWidth, imageHeight };
+  }, [imageHeight, imageWidth, viewerSize.height, viewerSize.width]);
 
   const setZoom = useCallback((value: number) => {
-    const next = Math.max(0.75, Math.min(4, value));
+    const next = Math.max(1, Math.min(4, value));
     scaleValue.current = next;
     scale.setValue(next);
     if (next === 1) {
@@ -145,31 +109,52 @@ function InteractiveRiskImage({ uri, label, onError }: { uri: string; label: str
   }, [scale, translateX, translateY]);
 
   const reset = () => setZoom(1);
+  const closeViewer = () => {
+    reset();
+    setExpanded(false);
+  };
+  const [panHandlers, setPanHandlers] = useState<ReturnType<typeof PanResponder.create>["panHandlers"] | null>(null);
+
   useEffect(() => {
     const responder = PanResponder.create({
       onStartShouldSetPanResponder: (event) => event.nativeEvent.touches.length > 1 || scaleValue.current > 1,
       onMoveShouldSetPanResponder: (event) => event.nativeEvent.touches.length > 1 || scaleValue.current > 1,
       onPanResponderGrant: (event) => {
         const touches = event.nativeEvent.touches;
+        const firstTouch = touches[0] ?? { pageX: event.nativeEvent.pageX, pageY: event.nativeEvent.pageY };
         initialDistance.current = touches.length > 1
           ? Math.hypot(touches[0].pageX - touches[1].pageX, touches[0].pageY - touches[1].pageY)
           : 0;
         initialScale.current = scaleValue.current;
         initialTranslation.current = { ...translation.current };
+        previousTouchCount.current = touches.length;
+        dragOrigin.current = { x: firstTouch.pageX, y: firstTouch.pageY };
       },
-      onPanResponderMove: (event, gesture) => {
+      onPanResponderMove: (event) => {
         const touches = event.nativeEvent.touches;
         if (touches.length > 1) {
           const distance = Math.hypot(touches[0].pageX - touches[1].pageX, touches[0].pageY - touches[1].pageY);
-          if (initialDistance.current > 0) setZoom(initialScale.current * distance / initialDistance.current);
+          if (initialDistance.current === 0) {
+            initialDistance.current = distance;
+            initialScale.current = scaleValue.current;
+          } else {
+            setZoom(initialScale.current * distance / initialDistance.current);
+          }
+          previousTouchCount.current = touches.length;
           return;
         }
 
+        const currentPoint = touches[0] ?? { pageX: event.nativeEvent.pageX, pageY: event.nativeEvent.pageY };
+        if (previousTouchCount.current > 1) {
+          initialTranslation.current = { ...translation.current };
+          dragOrigin.current = { x: currentPoint.pageX, y: currentPoint.pageY };
+        }
+        previousTouchCount.current = touches.length;
         if (scaleValue.current <= 1) return;
-        const maxX = frameSize.current.width * (scaleValue.current - 1) / 2;
-        const maxY = frameSize.current.height * (scaleValue.current - 1) / 2;
-        const x = Math.max(-maxX, Math.min(maxX, initialTranslation.current.x + gesture.dx));
-        const y = Math.max(-maxY, Math.min(maxY, initialTranslation.current.y + gesture.dy));
+        const maxX = Math.max(0, (frameSize.current.imageWidth * scaleValue.current - frameSize.current.width) / 2);
+        const maxY = Math.max(0, (frameSize.current.imageHeight * scaleValue.current - frameSize.current.height) / 2);
+        const x = Math.max(-maxX, Math.min(maxX, initialTranslation.current.x + currentPoint.pageX - dragOrigin.current.x));
+        const y = Math.max(-maxY, Math.min(maxY, initialTranslation.current.y + currentPoint.pageY - dragOrigin.current.y));
         translation.current = { x, y };
         translateX.setValue(x);
         translateY.setValue(y);
@@ -180,63 +165,135 @@ function InteractiveRiskImage({ uri, label, onError }: { uri: string; label: str
 
   return (
     <View style={styles.interactiveMap}>
-      <View style={styles.mapControls}>
-        <Pressable onPress={() => setZoom(scaleValue.current + 0.25)} style={styles.mapControl}>
-          <Text style={styles.mapControlText}>Zoom +</Text>
-        </Pressable>
-        <Pressable onPress={() => setZoom(scaleValue.current - 0.25)} style={styles.mapControl}>
-          <Text style={styles.mapControlText}>Zoom −</Text>
-        </Pressable>
-        <Pressable onPress={reset} style={styles.mapControl}>
-          <Text style={styles.mapControlText}>Centralizar</Text>
-        </Pressable>
-      </View>
-      <View
-        {...(panHandlers ?? {})}
-        style={{ width: frameWidth, height: frameHeight, overflow: "hidden", alignItems: "center", justifyContent: "center" }}
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={`${label}. Toque para ampliar.`}
+        onPress={() => {
+          reset();
+          setExpanded(true);
+        }}
+        style={[styles.mapThumbnail, { width: frameWidth, height: thumbnailHeight }]}
       >
-        <Animated.Image
+        <Image
           source={{ uri }}
-          onError={onError}
-          style={{
-            width: frameWidth,
-            height: frameHeight,
-            transform: [{ translateX }, { translateY }, { scale }],
-          }}
+          style={styles.mapThumbnailImage}
           resizeMode="contain"
           accessibilityLabel={label}
+          onLoad={({ nativeEvent }) => {
+            const source = nativeEvent.source;
+            if (
+              source &&
+              typeof source.width === "number" &&
+              Number.isFinite(source.width) &&
+              source.width > 0 &&
+              typeof source.height === "number" &&
+              Number.isFinite(source.height) &&
+              source.height > 0
+            ) {
+              setImageRatio(source.width / source.height);
+            }
+          }}
         />
-      </View>
+        <View pointerEvents="none" style={styles.expandBadge}>
+          <Ionicons name="expand-outline" size={15} color="#fff" />
+          <Text style={styles.expandBadgeText}>Ampliar</Text>
+        </View>
+      </Pressable>
+      <Modal
+        visible={expanded}
+        animationType="fade"
+        presentationStyle="fullScreen"
+        statusBarTranslucent
+        onRequestClose={closeViewer}
+      >
+        <SafeAreaView style={styles.fullscreenViewer} edges={["top", "right", "bottom", "left"]}>
+          {expanded && <StatusBar style="light" />}
+          <View style={styles.fullscreenHeader}>
+            <Text numberOfLines={1} style={styles.fullscreenTitle}>{label}</Text>
+            <View style={styles.fullscreenActions}>
+              <Pressable accessibilityRole="button" accessibilityLabel="Restaurar enquadramento inicial" onPress={reset} style={styles.fullscreenActionButton}>
+                <Ionicons name="scan-outline" size={20} color="#fff" />
+              </Pressable>
+              <Pressable accessibilityRole="button" accessibilityLabel="Fechar visualização ampliada" onPress={closeViewer} style={styles.fullscreenActionButton}>
+                <Ionicons name="close" size={24} color="#fff" />
+              </Pressable>
+            </View>
+          </View>
+          <View
+            {...(panHandlers ?? {})}
+            onLayout={({ nativeEvent }) => setViewerSize({ width: nativeEvent.layout.width, height: nativeEvent.layout.height })}
+            style={styles.fullscreenMapStage}
+          >
+            {viewerSize.width > 0 && (
+              <Animated.Image
+                source={{ uri }}
+                onLoad={({ nativeEvent }) => {
+                  const source = nativeEvent.source;
+                  if (
+                    source &&
+                    typeof source.width === "number" &&
+                    Number.isFinite(source.width) &&
+                    source.width > 0 &&
+                    typeof source.height === "number" &&
+                    Number.isFinite(source.height) &&
+                    source.height > 0
+                  ) {
+                    setImageRatio(source.width / source.height);
+                  }
+                }}
+                style={{
+                  width: imageWidth,
+                  height: imageHeight,
+                  transform: [{ translateX }, { translateY }, { scale }],
+                }}
+                resizeMode="contain"
+                accessibilityLabel={label}
+              />
+            )}
+          </View>
+          <Text style={styles.fullscreenHint}>Pinça para ampliar e arraste com um dedo para mover o mapa.</Text>
+        </SafeAreaView>
+      </Modal>
     </View>
   );
 }
 
+function isCloudinaryImage(value?: string | null) {
+  if (!value) return false;
+  try {
+    const url = new URL(value);
+    return url.protocol === "https:" && url.hostname === "res.cloudinary.com";
+  } catch { return false; }
+}
+
 const styles = StyleSheet.create({
-  filterGroup: { gap: 7 },
-  filterLabel: { color: "#4b5563", fontSize: 12, fontWeight: "800" },
+  filterLabel: { color: "#566176", fontSize: 12, fontWeight: "800" },
   optionRow: { flexDirection: "row", gap: 8, paddingVertical: 3 },
-  locationButton: { minHeight: 40, flexDirection: "row", alignItems: "center", gap: 7, paddingHorizontal: 13, borderWidth: 1, borderColor: "#e5e7eb", borderRadius: 22, backgroundColor: "#fff" },
-  locationActive: { borderColor: "#e30613", backgroundColor: "#fff0f1" },
-  locationText: { color: "#4b5563", fontSize: 12, fontWeight: "600" },
-  locationTextActive: { color: "#bd0010" },
-  noFloor: { alignSelf: "center", color: "#6b7280", fontSize: 12 },
-  areaChoices: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
-  areaChoice: { paddingVertical: 8, paddingHorizontal: 10, borderWidth: 1, borderColor: "#e5e7eb", borderRadius: 18, backgroundColor: "#fff" },
-  areaChoiceActive: { borderColor: "#e30613", backgroundColor: "#fff0f1" },
-  areaChoiceText: { color: "#4b5563", fontSize: 12, fontWeight: "600" },
-  areaChoiceTextActive: { color: "#bd0010" },
-  panel: { padding: 14, gap: 10, borderRadius: 13, backgroundColor: "#fff" },
-  titleRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 },
-  titleCopy: { flex: 1, gap: 4 },
-  areaTitle: { color: "#111827", fontSize: 16, fontWeight: "800" },
-  muted: { color: "#6b7280", fontSize: 13, lineHeight: 19 },
+  locationButton: { minHeight: 40, flexDirection: "row", alignItems: "center", gap: 7, paddingHorizontal: 13, borderWidth: 1, borderColor: "#dfe4ea", borderRadius: 22, backgroundColor: "#fff" },
+  locationActive: { borderColor: "#111a2e", backgroundColor: "#111a2e" },
+  locationText: { color: "#344057", fontSize: 12, fontWeight: "700" },
+  locationTextActive: { color: "#fff" },
+  noFloor: { alignSelf: "center", color: "#788398", fontSize: 12 },
+  card: { gap: 10 },
+  cardTop: { flexDirection: "row", alignItems: "center", gap: 8 },
+  riskIcon: { width: 35, height: 35, alignItems: "center", justifyContent: "center", borderRadius: 10, backgroundColor: "#fff0f1" },
+  type: { color: "#3e4a60", fontSize: 11, fontWeight: "800" },
+  floor: { marginLeft: "auto", color: "#8993a3", fontSize: 10 },
+  name: { color: "#111a2e", fontSize: 15, fontWeight: "800" },
   orientation: { color: "#58647a", fontSize: 13, lineHeight: 19 },
+  imageFrame: { width: "100%", minHeight: 150, overflow: "hidden", alignItems: "center", justifyContent: "center", marginTop: 2, borderWidth: 1, borderColor: "#e4e8ee", borderRadius: 10, backgroundColor: "#f5f7f9", padding: 8 },
   interactiveMap: { width: "100%", alignItems: "center" },
-  mapControls: { width: "100%", flexDirection: "row", justifyContent: "flex-end", gap: 7, marginBottom: 8 },
-  mapControl: { paddingVertical: 8, paddingHorizontal: 10, borderRadius: 7, backgroundColor: "#f3f4f6" },
-  mapControlText: { color: "#374151", fontSize: 11, fontWeight: "700" },
-  imageError: { alignItems: "flex-start", gap: 10, paddingVertical: 6 },
-  errorText: { color: "#991b1b", fontSize: 13, lineHeight: 19 },
-  zoomButton: { paddingVertical: 8, paddingHorizontal: 10, borderRadius: 7, backgroundColor: "#f3f4f6" },
-  zoomText: { color: "#374151", fontSize: 11, fontWeight: "700" },
+  mapThumbnail: { position: "relative", overflow: "hidden", alignItems: "center", justifyContent: "center", borderRadius: 7, backgroundColor: "#f8fafc" },
+  mapThumbnailImage: { width: "100%", height: "100%" },
+  expandBadge: { position: "absolute", right: 8, bottom: 8, flexDirection: "row", alignItems: "center", gap: 5, paddingVertical: 6, paddingHorizontal: 9, borderRadius: 16, backgroundColor: "rgba(17, 26, 46, 0.82)" },
+  expandBadgeText: { color: "#fff", fontSize: 11, fontWeight: "700" },
+  fullscreenViewer: { flex: 1, backgroundColor: "#111a2e" },
+  fullscreenHeader: { minHeight: 58, flexDirection: "row", alignItems: "center", gap: 12, paddingHorizontal: 16 },
+  fullscreenTitle: { flex: 1, color: "#fff", fontSize: 14, fontWeight: "700" },
+  fullscreenActions: { flexDirection: "row", gap: 8 },
+  fullscreenActionButton: { width: 40, height: 40, alignItems: "center", justifyContent: "center", borderRadius: 20, backgroundColor: "rgba(255,255,255,0.14)" },
+  fullscreenMapStage: { flex: 1, width: "100%", overflow: "hidden", alignItems: "center", justifyContent: "center" },
+  fullscreenHint: { paddingHorizontal: 16, paddingTop: 8, paddingBottom: 12, color: "#cbd5e1", fontSize: 12, textAlign: "center" },
+  imageEmpty: { alignItems: "center", gap: 8 },
+  imageEmptyText: { color: "#8a94a4", fontSize: 11 },
 });

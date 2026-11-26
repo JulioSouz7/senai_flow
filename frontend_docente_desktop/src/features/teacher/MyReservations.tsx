@@ -335,78 +335,59 @@ function MyReservations({
               }
 
               const salaNome = r.sala?.nome || "Sala Indefinida";
-              const turmaNome = r.turma?.nome ? ` • ${r.turma.nome}` : "";
-              
               const statusUpper = r.status?.toUpperCase();
               const isConfirmada = statusUpper === "CONFIRMADA" || statusUpper === "APROVADA";
               const isCancelable = statusUpper === "PENDENTE" || statusUpper === "CONFIRMADA";
               const canFinishNow = isConfirmada && isWithinUsageWindow(r);
 
               return (
-                <article className="panel" key={r.id_reserva}>
-                  <span>{dataFormatada}</span>
+                <article className="panel reservation-card" key={r.id_reserva}>
+                  <div className="reservation-card__header">
+                    <time className="reservation-card__date">{dataFormatada}</time>
+                    <span
+                      className={`reservation-card__status ${
+                        isConfirmada
+                          ? "reservation-card__status--confirmed"
+                          : "reservation-card__status--pending"
+                      }`}
+                    >
+                      {r.status}
+                    </span>
+                  </div>
 
-                  <div>
-                    <b>{salaNome}</b>
-                    <p>
+                  <div className="reservation-card__details">
+                    <b className="reservation-card__room">{salaNome}</b>
+                    <p className="reservation-card__time">
                       {horarioObj?.sala_horario?.horario?.hora_inicio || horarioObj?.hora_inicio || "Horário não informado"}
                       {horarioObj?.sala_horario?.horario?.hora_fim || horarioObj?.hora_fim
                         ? `–${horarioObj?.sala_horario?.horario?.hora_fim || horarioObj?.hora_fim}`
                         : ""}
-                      {turmaNome}
                     </p>
+                    {r.turma?.nome && (
+                      <p className="reservation-card__class">{r.turma.nome}</p>
+                    )}
                   </div>
 
-                  <span
-                    style={{
-                      padding: "4px 10px",
-                      borderRadius: "12px",
-                      fontSize: "0.75rem",
-                      fontWeight: 700,
-                      backgroundColor: isConfirmada ? "#e6f4ea" : "#fef3c7",
-                      color: isConfirmada ? "#137333" : "#854d0e",
-                    }}
-                  >
-                    {r.status}
-                  </span>
-
-                  {isCancelable && (
-                    <button
-                      type="button"
-                      style={{
-                        padding: "8px 14px",
-                        borderRadius: "6px",
-                        backgroundColor: "#ffffff",
-                        color: "#555555",
-                        border: "1px solid #cccccc",
-                        fontWeight: 600,
-                        fontSize: "0.8rem",
-                        cursor: "pointer",
-                      }}
-                      onClick={() => handleCancelarReserva(r.id_reserva, salaNome)}
-                    >
-                      Cancelar reserva
-                    </button>
-                  )}
-                  {canFinishNow && (
-                    <button
-                      type="button"
-                      style={{
-                        padding: "8px 14px",
-                        borderRadius: "6px",
-                        backgroundColor: "#e30613",
-                        color: "#ffffff",
-                        border: "none",
-                        fontWeight: 600,
-                        fontSize: "0.8rem",
-                        cursor: "pointer",
-                        transition: "all 0.2s",
-                      }}
-                      onClick={() => handleAbrirChecklist(r)}
-                    >
-                      Encerrar reserva
-                    </button>
-                  )}
+                  <div className="reservation-card__actions">
+                    {isCancelable && (
+                      <button
+                        type="button"
+                        className="reservation-card__action"
+                        onClick={() => handleCancelarReserva(r.id_reserva, salaNome)}
+                      >
+                        Cancelar reserva
+                      </button>
+                    )}
+                    {canFinishNow && (
+                      <button
+                        type="button"
+                        className="reservation-card__action reservation-card__action--primary"
+                        onClick={() => handleAbrirChecklist(r)}
+                      >
+                        Encerrar reserva
+                      </button>
+                    )}
+                  </div>
                 </article>
               );
             })

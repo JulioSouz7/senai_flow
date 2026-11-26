@@ -13,8 +13,10 @@ import {
 } from 'react-native';
 import { api } from '../../services/api';
 import { RefreshButton } from '../../components/RefreshButton';
+import { AdminToast } from '../../components/AdminShell';
 
 interface Props {
+  toast: string;
   notify?: (text: string) => void;
 }
 
@@ -72,7 +74,7 @@ function extrairTurmas(data: any): Turma[] {
   return [];
 }
 
-export function AccessControlScreen({ notify }: Props) {
+export function AccessControlScreen({ toast, notify }: Props) {
   const [usuarios, setUsuarios] = useState<Usuario[]>([]);
   const [turmas, setTurmas] = useState<Turma[]>([]);
   const [loading, setLoading] = useState(true);
@@ -652,6 +654,7 @@ export function AccessControlScreen({ notify }: Props) {
             </ScrollView>
           </View>
         </View>
+        <AdminToast message={toast} />
       </Modal>
 
       <Modal
@@ -748,6 +751,7 @@ export function AccessControlScreen({ notify }: Props) {
             </ScrollView>
           </View>
         </View>
+        <AdminToast message={toast} />
       </Modal>
     </ScrollView>
   );

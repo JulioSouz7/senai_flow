@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Image, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View, type GestureResponderEvent } from 'react-native';
+import { ActivityIndicator, Image, Modal, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View, type GestureResponderEvent } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import { StatusBar } from 'expo-status-bar';
 import { api, getApiError } from '@/services/api';
 import type { ApiRecord } from '@/types/mobile';
 import { RefreshButton } from '@/components/RefreshButton';
 import { useFeedback } from '@/components/FeedbackProvider';
+import { SafeAreaView } from 'react-native-safe-area-context';
 
 function collection(data: unknown): ApiRecord[] {
   return Array.isArray(data)
@@ -335,7 +337,12 @@ function InteractiveRiskImage({
 }) {
   const frameWidth = Math.max(220, Math.min(620, availableWidth - 48));
   const frameHeight = Math.max(220, frameWidth * 0.72);
-  const frameSize = useRef({ width: frameWidth, height: frameHeight });
+  const [imageRatio, setImageRatio] = useState(16 / 9);
+  const [expanded, setExpanded] = useState(false);
+  const [viewerSize, setViewerSize] = useState({ width: 0, height: 0 });
+  const imageWidth = Math.min(viewerSize.width, viewerSize.height * imageRatio);
+  const imageHeight = imageWidth / imageRatio;
+  const frameSize = useRef({ width: 0, height: 0, imageWidth: 0, imageHeight: 0 });
   const [offset, setOffset] = useState({ x: 0, y: 0 });
   const scaleValue = useRef(1);
   const translation = useRef({ x: 0, y: 0 });
@@ -346,8 +353,12 @@ function InteractiveRiskImage({
   const initialTranslation = useRef({ x: 0, y: 0 });
   const [zoom, setZoomValue] = useState(1);
 
+  useEffect(() => {
+    frameSize.current = { width: viewerSize.width, height: viewerSize.height, imageWidth, imageHeight };
+  }, [imageHeight, imageWidth, viewerSize.height, viewerSize.width]);
+
   const setZoom = useCallback((value: number) => {
-    const next = Math.max(0.75, Math.min(4, value));
+    const next = Math.max(1, Math.min(4, value));
     scaleValue.current = next;
     setZoomValue(next);
     if (next === 1) {
@@ -356,9 +367,11 @@ function InteractiveRiskImage({
     }
   }, []);
 
-  useEffect(() => {
-    frameSize.current = { width: frameWidth, height: frameHeight };
-  }, [frameHeight, frameWidth]);
+  const reset = useCallback(() => setZoom(1), [setZoom]);
+  const closeViewer = useCallback(() => {
+    reset();
+    setExpanded(false);
+  }, [reset]);
 
   const shouldSetResponder = useCallback((event: GestureResponderEvent) => (
     event.nativeEvent.touches.length > 1 || scaleValue.current > 1
@@ -405,41 +418,103 @@ function InteractiveRiskImage({
 
   return (
     <View style={styles.mapSection}>
-      <View style={styles.zoomControls}>
-        <Pressable accessibilityRole="button" accessibilityLabel="Aumentar zoom" onPress={() => setZoom(zoom + 0.25)} style={styles.zoomButton}>
-          <Ionicons name="add" size={19} color="#374151" />
-        </Pressable>
-        <Pressable accessibilityRole="button" accessibilityLabel="Reduzir zoom" onPress={() => setZoom(zoom - 0.25)} style={styles.zoomButton}>
-          <Ionicons name="remove" size={19} color="#374151" />
-        </Pressable>
-        <Pressable accessibilityRole="button" accessibilityLabel="Centralizar mapa" onPress={() => setZoom(1)} style={styles.zoomButton}>
-          <Ionicons name="scan-outline" size={17} color="#374151" />
-          <Text style={styles.zoomText}>Centralizar</Text>
-        </Pressable>
-      </View>
-      <View style={styles.gestureHint}>
-        <Ionicons name="hand-left-outline" size={15} color="#64748b" />
-        <Text style={styles.gestureHintText}>Use pinça para ampliar e arraste para mover o mapa.</Text>
-      </View>
-      <View
-        onStartShouldSetResponder={shouldSetResponder}
-        onMoveShouldSetResponder={shouldSetResponder}
-        onResponderGrant={onResponderGrant}
-        onResponderMove={onResponderMove}
-        style={[styles.mapFrame, { width: frameWidth, height: frameHeight }]}
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={`${label}. Toque para ampliar.`}
+        onPress={() => {
+          reset();
+          setExpanded(true);
+        }}
+        style={[styles.mapThumbnail, { width: frameWidth, height: frameHeight }]}
       >
         <Image
-          accessibilityLabel={label}
-          onError={onError}
-          resizeMode="contain"
           source={{ uri }}
-          style={{
-            width: frameWidth,
-            height: frameHeight,
-            transform: [{ translateX: offset.x }, { translateY: offset.y }, { scale: zoom }],
+          resizeMode="contain"
+          style={styles.mapThumbnailImage}
+          onLoad={({ nativeEvent }) => {
+            const source = nativeEvent.source;
+            if (
+              source &&
+              typeof source.width === 'number' &&
+              Number.isFinite(source.width) &&
+              source.width > 0 &&
+              typeof source.height === 'number' &&
+              Number.isFinite(source.height) &&
+              source.height > 0
+            ) {
+              setImageRatio(source.width / source.height);
+            }
           }}
+          onError={onError}
+          accessibilityLabel={label}
         />
-      </View>
+        <View pointerEvents="none" style={styles.expandBadge}>
+          <Ionicons name="expand-outline" size={15} color="#fff" />
+          <Text style={styles.expandBadgeText}>Ampliar</Text>
+        </View>
+      </Pressable>
+      <Modal
+        visible={expanded}
+        animationType="fade"
+        presentationStyle="fullScreen"
+        statusBarTranslucent
+        onRequestClose={closeViewer}
+      >
+        <SafeAreaView style={styles.fullscreenViewer} edges={['top', 'right', 'bottom', 'left']}>
+          {expanded && <StatusBar style="light" />}
+          <View style={styles.fullscreenHeader}>
+            <Text numberOfLines={1} style={styles.fullscreenTitle}>{label}</Text>
+            <View style={styles.fullscreenActions}>
+              <Pressable accessibilityRole="button" accessibilityLabel="Restaurar enquadramento inicial" onPress={reset} style={styles.fullscreenActionButton}>
+                <Ionicons name="scan-outline" size={20} color="#fff" />
+              </Pressable>
+              <Pressable accessibilityRole="button" accessibilityLabel="Fechar visualização ampliada" onPress={closeViewer} style={styles.fullscreenActionButton}>
+                <Ionicons name="close" size={24} color="#fff" />
+              </Pressable>
+            </View>
+          </View>
+          <View
+            onStartShouldSetResponder={shouldSetResponder}
+            onMoveShouldSetResponder={shouldSetResponder}
+            onResponderGrant={onResponderGrant}
+            onResponderMove={onResponderMove}
+            onLayout={({ nativeEvent }) => setViewerSize({ width: nativeEvent.layout.width, height: nativeEvent.layout.height })}
+            style={styles.fullscreenMapStage}
+          >
+            {viewerSize.width > 0 && (
+              <Image
+                accessibilityLabel={label}
+                onLoad={({ nativeEvent }) => {
+                  const source = nativeEvent.source;
+                  if (
+                    source &&
+                    typeof source.width === 'number' &&
+                    Number.isFinite(source.width) &&
+                    source.width > 0 &&
+                    typeof source.height === 'number' &&
+                    Number.isFinite(source.height) &&
+                    source.height > 0
+                  ) {
+                    setImageRatio(source.width / source.height);
+                  }
+                }}
+                onError={onError}
+                resizeMode="contain"
+                source={{ uri }}
+                style={{
+                  width: imageWidth,
+                  height: imageHeight,
+                  transform: [{ translateX: offset.x }, { translateY: offset.y }, { scale: zoom }],
+                }}
+              />
+            )}
+          </View>
+          <View style={styles.gestureHint}>
+            <Ionicons name="hand-left-outline" size={15} color="#cbd5e1" />
+            <Text style={styles.gestureHintText}>Use pinça para ampliar e arraste para mover o mapa.</Text>
+          </View>
+        </SafeAreaView>
+      </Modal>
     </View>
   );
 }
@@ -470,12 +545,18 @@ const styles = StyleSheet.create({
   areaTitle: { marginBottom: 4, color: '#111827', fontSize: 17, fontWeight: '800' },
   orientation: { marginTop: 10, marginBottom: 4, color: '#374151', fontSize: 13, lineHeight: 20 },
   mapSection: { alignItems: 'center', marginTop: 10 },
-  zoomControls: { width: '100%', flexDirection: 'row', justifyContent: 'flex-end', gap: 7 },
-  zoomButton: { minWidth: 38, minHeight: 36, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 4, paddingHorizontal: 9, borderRadius: 8, backgroundColor: '#f3f4f6' },
-  zoomText: { color: '#374151', fontSize: 11, fontWeight: '700' },
-  gestureHint: { width: '100%', flexDirection: 'row', alignItems: 'center', gap: 6, paddingVertical: 8 },
-  gestureHintText: { flex: 1, color: '#64748b', fontSize: 11, lineHeight: 16 },
-  mapFrame: { overflow: 'hidden', alignItems: 'center', justifyContent: 'center', borderRadius: 10, backgroundColor: '#f8fafc' },
+  mapThumbnail: { position: 'relative', overflow: 'hidden', alignItems: 'center', justifyContent: 'center', borderRadius: 10, backgroundColor: '#f8fafc' },
+  mapThumbnailImage: { width: '100%', height: '100%' },
+  expandBadge: { position: 'absolute', right: 8, bottom: 8, flexDirection: 'row', alignItems: 'center', gap: 5, paddingVertical: 6, paddingHorizontal: 9, borderRadius: 16, backgroundColor: 'rgba(17, 24, 39, 0.82)' },
+  expandBadgeText: { color: '#fff', fontSize: 11, fontWeight: '700' },
+  fullscreenViewer: { flex: 1, backgroundColor: '#111827' },
+  fullscreenHeader: { minHeight: 58, flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 16 },
+  fullscreenTitle: { flex: 1, color: '#fff', fontSize: 14, fontWeight: '700' },
+  fullscreenActions: { flexDirection: 'row', gap: 8 },
+  fullscreenActionButton: { width: 40, height: 40, alignItems: 'center', justifyContent: 'center', borderRadius: 20, backgroundColor: 'rgba(255,255,255,0.14)' },
+  fullscreenMapStage: { flex: 1, width: '100%', overflow: 'hidden', alignItems: 'center', justifyContent: 'center' },
+  gestureHint: { width: '100%', flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 16, paddingVertical: 12 },
+  gestureHintText: { flex: 1, color: '#cbd5e1', fontSize: 11, lineHeight: 16 },
   emptyState: { alignItems: 'center', gap: 7, padding: 22, borderRadius: 13, backgroundColor: '#fff', borderWidth: 1, borderColor: '#eef0f3' },
   emptyTitle: { color: '#111827', fontSize: 14, fontWeight: '700' },
   notice: { padding: 16, borderRadius: 12, backgroundColor: '#fff' },

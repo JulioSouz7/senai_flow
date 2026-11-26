@@ -69,10 +69,7 @@ export function AuthProvider({ children }: PropsWithChildren) {
   async function changePassword(senhaAtual: string, novaSenha: string) {
     if (!pendingSession) throw new Error("Sessão de primeiro acesso não encontrada.");
     const result = await authService.changePassword(pendingSession.token, senhaAtual, novaSenha);
-    await saveSession({
-      ...pendingSession,
-      usuario: { ...pendingSession.usuario, ...result.usuario },
-    });
+    await saveSession({ ...pendingSession, usuario: result.usuario });
     setPendingSession(null);
   }
 

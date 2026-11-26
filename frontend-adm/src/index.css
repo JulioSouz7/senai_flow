@@ -1589,7 +1589,7 @@ td b {
   position: fixed;
   right: 20px;
   bottom: 20px;
-  z-index: 90;
+  z-index: 2000;
   display: flex;
   align-items: center;
   gap: 7px;

@@ -40,6 +40,17 @@ export const ADMIN_MENU_ITEMS = [
   { id: 9, label: 'FAQ & Suporte', icon: HelpCircle },
 ];
 
+export function AdminToast({ message }: { message: string }) {
+  if (!message) return null;
+
+  return (
+    <View pointerEvents="none" style={styles.toast}>
+      <CheckCircle2 size={16} color="#4ade80" />
+      <Text style={styles.toastText}>{message}</Text>
+    </View>
+  );
+}
+
 interface AdminShellProps {
   usuario: UsuarioLogado;
   activeTab: number;
@@ -109,12 +120,7 @@ export function AdminShell({
       <View style={styles.content}>{children}</View>
 
       {/* Toast Global */}
-      {!!toast && (
-        <View style={styles.toast}>
-          <CheckCircle2 size={16} color="#4ade80" />
-          <Text style={styles.toastText}>{toast}</Text>
-        </View>
-      )}
+      <AdminToast message={toast} />
 
       {/* Menu Lateral */}
       <Modal
@@ -261,6 +267,7 @@ const styles = StyleSheet.create({
     borderLeftWidth: 4,
     borderLeftColor: '#dc2626',
     elevation: 6,
+    zIndex: 10000,
   },
   toastText: {
     color: '#ffffff',

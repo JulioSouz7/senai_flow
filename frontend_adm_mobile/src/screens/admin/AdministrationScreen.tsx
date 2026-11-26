@@ -12,8 +12,10 @@ import {
 } from 'react-native';
 import { api } from '../../services/api';
 import { RefreshButton } from '../../components/RefreshButton';
+import { AdminToast } from '../../components/AdminShell';
 
 interface Props {
+  toast: string;
   notify?: (text: string) => void;
   go?: (tab: number | string) => void;
 }
@@ -152,7 +154,7 @@ function extrairVinculosEquipamento(eq: any): VinculoSalaEquipamento[] {
   return [];
 }
 
-export function AdministrationScreen({ notify, go }: Props) {
+export function AdministrationScreen({ toast, notify, go }: Props) {
   const [turmas, setTurmas] = useState<Turma[]>([]);
   const [salas, setSalas] = useState<any[]>([]);
   const [predios, setPredios] = useState<any[]>([]);
@@ -1643,6 +1645,7 @@ export function AdministrationScreen({ notify, go }: Props) {
             </>
           )}
         </View>
+        <AdminToast message={toast} />
       </Modal>
     </ScrollView>
   );
